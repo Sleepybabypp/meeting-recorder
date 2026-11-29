@@ -85,7 +85,7 @@ document.addEventListener('visibilitychange', () => { log('visibility', document
 addEventListener('beforeunload', e => { if (recording) { e.preventDefault(); e.returnValue = ''; } });
 
 function startSegment(idx){
-  const r = new MediaRecorder(stream, recMime ? {mimeType: recMime, audioBitsPerSecond: 32000} : {});
+  const r = new MediaRecorder(stream, recMime ? {mimeType: recMime, audioBitsPerSecond: 64000} : {});
   const ch = []; let seq = 0; r.idx = idx;
   r.done = new Promise(res => r.onstop = () => { segBlobs[idx] = new Blob(ch, {type: r.mimeType || recMime || 'audio/webm'}); res(); });
   r.ondataavailable = e => { if (e.data && e.data.size) { ch.push(e.data); bdo('readwrite', s => s.add({seg: idx, seq: seq++, blob: e.data, type: r.mimeType || recMime})); } };
@@ -94,7 +94,8 @@ function startSegment(idx){
 }
 $('recBtn').onclick = async () => {
   if (recording) return stopAll();
-  try { stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}}); }
+  /* echo cancellation and noise suppression are tuned for calls: in a meeting room they cut quiet and far-away voices. Keep only auto gain */
+  try { stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: true, channelCount: 1}}); try { log('mic', stream.getAudioTracks()[0].getSettings()); } catch {} }
   catch (e) { setResult('bad', 'เปิดไมค์ไม่ได้', 'อนุญาตให้ใช้ไมโครโฟนในการตั้งค่าของเบราว์เซอร์ แล้วลองใหม่'); log('mic', e.name); return; }
   await bdo('readwrite', s => s.clear());
   recMime = MIMES.find(m => MediaRecorder.isTypeSupported(m)) || '';
