@@ -1,6 +1,6 @@
 // App shell cache: the app opens without signal; Gemini calls always go to the network.
-const CACHE = 'chy-meetings-v29';
-const SHELL = ['./', 'index.html', 'app.css?v=18', 'app.js?v=26', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
+const CACHE = 'chy-meetings-v30';
+const SHELL = ['./', 'index.html', 'app.css?v=18', 'app.js?v=27', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {

@@ -322,9 +322,9 @@ async function transcribe(){
     Object.assign(m, {items: st.items, order: st.order, names: {}});
     delete m.tasks; m.trans = {}; delete m.rawItems;
     await saveMeeting(m);
-    if (m.items.length) { await proofread(m, h => { if (cur === m) $('trMsg').innerHTML = h; }, m.audio, m.mime); await saveMeeting(m); }
     if (cur === m) { $('trMsg').textContent = m.items.length ? '' : '⚠️ ไม่ได้ข้อความกลับมา'; renderTranscriptPane(); }
     if (m.items.length && m.autoTitle) autoTitle(m);
+    if (m.items.length) proofreadLater(m);
   } catch (e) { log('transcribe error', String(e.message || e)); if (cur === m) $('trMsg').textContent = '❌ ' + (e.message || e); }
   finally { $('trBtn').disabled = false; $('redoTr').disabled = false; }
 }
@@ -372,7 +372,7 @@ async function proofread(m, say, blobs = [], mime = ''){
   try {
     for (let n = 0; n < jobs.length; n++) {
       const job = jobs[n], blob = blobs[job.k];
-      say(`<span class="spin"></span>กำลังฟังซ้ำเพื่อแก้คำที่ถอดผิด${jobs.length > 1 ? ` (${n + 1}/${jobs.length})` : ''}`);
+      say(`<span class="spin"></span>AI กำลังฟังซ้ำเพื่อเกลาคำ อ่านไปก่อนได้เลย${jobs.length > 1 ? ` (${n + 1}/${jobs.length})` : ''}`);
       const chunk = job.ids.map(i => `${i}|${ls[i].who}: ${ls[i].t}`).join('\n');
       const withAudio = audioOk && blob;
       const prompt = `ข้อความด้านล่างมาจากเครื่องถอดเสียงอัตโนมัติ เป็นการประชุมภาษาไทย แต่ละบรรทัดคือ เลขบรรทัด|คนพูด: ข้อความ
@@ -417,6 +417,23 @@ ${chunk}`;
   m.fixed = n;
   log('proofread', {lines: ls.length, fixed: n});
   say('');
+}
+/* the transcript shows right away; the listen-again pass runs behind it and swaps in the fixed words when done */
+async function proofreadLater(m){
+  const id = m.id, n0 = m.items.length, copy = {...m, items: m.items.map(x => ({...x}))};
+  const say = h => { if (cur && cur.id === id) $('trMsg').innerHTML = h ? h.replace('spin"></span>', 'spin"></span><small>') + '</small>' : ''; };
+  await proofread(copy, say, m.audio, m.mime);
+  if (!copy.fixed) return;
+  const fresh = await getMeeting(id);
+  if (!fresh || !fresh.items || fresh.items.length !== n0) return;   /* deleted or transcribed again meanwhile */
+  Object.assign(fresh, {items: copy.items, rawItems: copy.rawItems, fixed: copy.fixed});
+  await saveMeeting(fresh);
+  const live = cur && cur.id === id ? cur : null;
+  if (live) {
+    Object.assign(live, {items: copy.items, rawItems: copy.rawItems, fixed: copy.fixed});
+    const y = scrollY; transcript = plainText(live); drawLines(); scrollTo(0, y);
+  }
+  log('proofread applied', copy.fixed);
 }
 async function autoTitle(m){
   try {
