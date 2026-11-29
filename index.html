@@ -28,7 +28,6 @@
 <main>
   <!-- record -->
   <section id="v-rec">
-    <div class="res warn" id="noKey" hidden><b>ยังไม่ได้ใส่คีย์ Gemini</b>อัดเสียงได้เลย แต่จะถอดเสียงและสรุปไม่ได้จนกว่าจะใส่คีย์ <button class="ghost" id="goSet" style="padding:4px 0;min-height:0;background:none;color:inherit;text-decoration:underline">ไปหน้าตั้งค่า</button></div>
     <div class="res warn" id="recover" hidden><b id="recoverMsg"></b><div class="row" style="margin-top:8px"><button id="recoverBtn">กู้เสียงนี้</button><button class="ghost" id="discardBtn">ลบทิ้ง</button></div></div>
     <div class="stage">
       <div class="timer" id="timer">00:00</div>
@@ -134,12 +133,6 @@
 
   <!-- settings -->
   <section id="v-set" hidden>
-    <div class="card" id="keyCard">
-      <h2 id="keyTitle">คีย์ Gemini</h2>
-      <p class="hint" id="keyHint">ขอคีย์ฟรีได้ที่ aistudio.google.com คีย์เก็บไว้ในเครื่องนี้เท่านั้น ส่งไปแค่ที่ Google</p>
-      <input type="password" id="key" autocapitalize="none" autocorrect="off" placeholder="วางคีย์ที่ขึ้นต้นด้วย AIza..." autocomplete="off" spellcheck="false">
-      <div class="row" style="margin-top:8px"><button class="pri" id="saveKey">บันทึก</button><button id="testKey">ทดสอบคีย์</button><span id="keyMsg" class="msg"></span></div>
-    </div>
     <div class="card">
       <h2>ความจำทีม</h2>
       <p class="hint">หลังสรุปประชุมแต่ละครั้ง AI จะจดว่าใครดูแลงานอะไร โปรเจกต์ไหนถึงไหน และตกลงอะไรไว้ ครั้งหน้า AI จะอ่านก่อนสรุปและตอบคำถาม แก้หรือลบบรรทัดที่ผิดได้เลย</p>
@@ -169,7 +162,7 @@
     <div class="card">
       <h2>ข้อมูลในเครื่อง</h2>
       <p class="hint" id="storeInfo">ประชุม เสียง และสรุปทั้งหมดเก็บในเครื่องนี้เท่านั้น ถ้าลบแอปหรือล้างข้อมูลเว็บ ข้อมูลจะหายไปด้วย</p>
-      <p class="hint" style="margin:0">คีย์ฟรีของ Gemini: Google อาจเอาข้อมูลไปพัฒนาระบบ ไม่ควรใช้กับประชุมลับ</p>
+      <p class="hint" style="margin:0">แอปนี้ใช้ Gemini แบบฟรี Google อาจเอาข้อมูลไปพัฒนาระบบ ไม่ควรใช้กับประชุมลับ</p>
     </div>
     <div class="card">
       <h2>ทดสอบความแม่น</h2>
@@ -178,12 +171,12 @@
       <div class="row" style="margin-top:8px"><button class="pri" id="testBtn">เริ่มทดสอบ</button><span id="testMsg" class="msg"></span></div>
       <div id="testOut"></div>
       <h2 style="margin-top:22px">ทดสอบความฉลาดของ AI</h2>
-      <p class="hint">ถาม 10 ข้อจากประชุมเดียวกันที่รู้คำตอบอยู่แล้ว มีทั้งตัวเลขที่พูดเป็นคำ คำถามต่อเนื่อง และคำถามกับดักที่ไม่มีในประชุม แล้วให้สรุปอีก 1 ครั้ง เช็กว่าตอบถูก ไม่แต่งเรื่อง และอ้างเวลาตรงจริง ใช้ AI 11 ครั้ง</p>
+      <p class="hint">ถาม 12 ข้อจากประชุมเดียวกันที่รู้คำตอบอยู่แล้ว มีทั้งตัวเลขที่พูดเป็นคำ คำถามต่อเนื่อง คำถามกับดักที่ไม่มีในประชุม คำถามความรู้ทั่วไป และโจทย์คิดเลข แล้วให้สรุปอีก 1 ครั้ง เช็กว่าตอบถูก ไม่แต่งเรื่อง และอ้างเวลาตรงจริง ใช้ AI 13 ครั้ง</p>
       <div class="row"><button class="pri" id="iqBtn">เริ่มทดสอบความฉลาด</button><span id="iqMsg" class="msg"></span></div>
       <div id="iqOut"></div>
     </div>
     <div class="card">
-      <details><summary>บันทึกทางเทคนิค (ไว้ส่งให้ผู้พัฒนาดู ไม่มีคีย์และไม่มีบทสนทนา)</summary>
+      <details><summary>บันทึกทางเทคนิค (ไว้ส่งให้ผู้พัฒนาดู ไม่มีบทสนทนา)</summary>
         <div class="row" style="margin-top:8px"><button id="copyLog">คัดลอกบันทึก</button></div>
         <div id="log"></div>
       </details>
@@ -201,6 +194,6 @@
   <button data-view="v-set" aria-label="ตั้งค่า"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>ตั้งค่า</span></button>
 </nav>
 
-<script src="app.js?v=23"></script>
+<script src="app.js?v=24"></script>
 </body>
 </html>

@@ -4,7 +4,6 @@
 
 const $ = id => document.getElementById(id);
 const API = 'https://generativelanguage.googleapis.com';
-/* ตัวกลางเก็บคีย์ (proxy/worker.js บน Cloudflare) ใส่ URL ตรงนี้หลัง deploy แล้วคนใช้ไม่ต้องใส่คีย์เอง */
 const PROXY_DEFAULT = 'https://chy-meeting.sleepybabypp.workers.dev';  /* Cloudflare Worker that holds the Gemini key (proxy/worker.js) */
 const TR_MODEL = 'models/gemini-3.5-transcribe';
 const TEXT_MODELS = ['models/gemini-3.5-flash', 'models/gemini-3.5-flash-lite', 'models/gemini-3.1-flash-lite'];  /* next one is tried when the first is busy or unavailable */
@@ -24,32 +23,13 @@ const standalone = !!(navigator.standalone || matchMedia('(display-mode: standal
 log('UA', navigator.userAgent); log('standalone', standalone);
 const MIMES = ['audio/webm;codecs=opus', 'audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus'];
 
-/* ---------- key ---------- */
-const KEY_LS = 'chy-rec-key';
-$('key').value = localStorage.getItem(KEY_LS) || '';
-const key = () => (localStorage.getItem(KEY_LS) || '').trim();
+/* ---------- AI connection: always through the Worker, nobody types a key ---------- */
+localStorage.removeItem('chy-rec-key');
 { const q = new URLSearchParams(location.search).get('proxy'); if (q !== null) q ? localStorage.setItem('chy-proxy', q) : localStorage.removeItem('chy-proxy'); }
 const PROXY = (localStorage.getItem('chy-proxy') || PROXY_DEFAULT).replace(/\/$/, '');
-const base = () => key() ? API : PROXY;
-const authH = () => key() ? {'x-goog-api-key': key()} : {};
-const hasAI = () => !!(key() || PROXY);
-const refreshKeyBanner = () => { $('noKey').hidden = hasAI(); };
-/* with the Worker in place nobody needs a key: the key card disappears */
-$('keyCard').hidden = !!PROXY && !key();
-if (PROXY) { $('keyTitle').textContent = 'ใช้คีย์ของตัวเอง (ไม่จำเป็น)'; $('keyHint').textContent = 'แอปนี้ใช้ AI ได้เลยโดยไม่ต้องใส่คีย์ ถ้าใช้เยอะจนโควตาที่แชร์กันเต็ม ใส่คีย์ฟรีของตัวเองจาก aistudio.google.com ได้ คีย์เก็บในเครื่องนี้เท่านั้น'; }
-$('saveKey').onclick = () => { localStorage.setItem(KEY_LS, $('key').value.trim()); $('keyMsg').textContent = 'บันทึกแล้ว'; refreshKeyBanner(); };
-$('testKey').onclick = async () => {
-  localStorage.setItem(KEY_LS, $('key').value.trim()); refreshKeyBanner();
-  $('keyMsg').innerHTML = '<span class="spin"></span>กำลังทดสอบ';
-  try {
-    const r = await fetch(base() + '/v1beta/models?pageSize=200', {headers: authH()});
-    const j = await r.json();
-    if (!r.ok) throw new Error((j.error && j.error.message) || r.status);
-    const ok = (j.models || []).some(m => m.name.includes('transcribe'));
-    $('keyMsg').textContent = ok ? '✅ ใช้ได้' : '⚠️ คีย์ใช้ได้ แต่ไม่พบโมเดลถอดเสียง';
-  } catch (e) { $('keyMsg').textContent = '❌ ' + friendly(0, String(e.message || e)); }
-};
-$('goSet').onclick = () => show('v-set');
+const base = () => PROXY;
+const authH = () => ({});
+const hasAI = () => !!PROXY;
 
 /* ---------- storage: meetings ---------- */
 const mdb = new Promise((res, rej) => {
@@ -281,15 +261,15 @@ $('delMeet').onclick = async () => {
 /* ---------- Gemini ---------- */
 const b64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob); });
 function friendly(status, msg){
-  if (status === 503 || status === 500) return 'ระบบของ Google คนใช้เยอะอยู่ (ไม่ใช่ปัญหาคีย์) ลองใหม่อีกสักครู่';
+  if (status === 503 || status === 500) return 'ระบบของ Google คนใช้เยอะอยู่ ลองใหม่อีกสักครู่';
   if (status === 429) return /day|daily/i.test(msg) ? 'ใช้ครบโควตาฟรีของวันนี้แล้ว พรุ่งนี้ใช้ได้ใหม่' : 'กดถี่เกินโควตาฟรี รอประมาณ 1 นาทีแล้วลองใหม่';
-  if (/api key/i.test(msg)) return 'คีย์ไม่ถูกต้อง ไปแก้ที่หน้าตั้งค่า';
+  if (/api key/i.test(msg)) return 'ตัวเชื่อม AI มีปัญหา แจ้งผู้ดูแลแอป';
   if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) return 'ต่อเน็ตไม่ได้ ลองใหม่เมื่อมีสัญญาณ';
   return msg || ('HTTP ' + status);
 }
 const RETRY_WAIT = [3000, 8000, 20000];
 async function interact(body, onWait){
-  if (!hasAI()) throw new Error('ยังไม่ได้ใส่คีย์ ไปที่หน้าตั้งค่าก่อน');
+  if (!hasAI()) throw new Error('ยังเชื่อม AI ไม่ได้');
   let r, j;
   try {
     for (let i = 0; ; i++) {
@@ -319,7 +299,7 @@ async function askText(prompt, onWait, parts = []){
   const list = TEXT_MODELS.filter(m => !(busyUntil[m] > Date.now()));
   for (const m of list.length ? list : TEXT_MODELS) {
     try { const j = await interact({model: m, input: [{type: 'text', text: prompt}, ...parts], store: false}, onWait); return outContent(j).map(c => c.text).join('\n').trim(); }
-    catch (e) { err = e; if (![400, 403, 404, 429, 500, 503].includes(e.status) || /คีย์ไม่ถูกต้อง|ยังไม่ได้ใส่คีย์/.test(e.message)) throw e; if ([429, 500, 503].includes(e.status)) busyUntil[m] = Date.now() + 180000; log('fallback', m, e.status); }
+    catch (e) { err = e; if (![400, 403, 404, 429, 500, 503].includes(e.status) || /ตัวเชื่อม AI มีปัญหา|ยังเชื่อม AI ไม่ได้/.test(e.message)) throw e; if ([429, 500, 503].includes(e.status)) busyUntil[m] = Date.now() + 180000; log('fallback', m, e.status); }
   }
   throw err;
 }
@@ -339,8 +319,9 @@ async function transcribe(){
   try {
     const st = await transcribeBlobs(m.audio, m.mime, {diar: $('diar').checked, thai: $('thai').checked}, h => $('trMsg').innerHTML = h);
     Object.assign(m, {items: st.items, order: st.order, names: {}});
-    delete m.tasks; m.trans = {};
+    delete m.tasks; m.trans = {}; delete m.rawItems;
     await saveMeeting(m);
+    if (m.items.length) { await proofread(m, h => { if (cur === m) $('trMsg').innerHTML = h; }); await saveMeeting(m); }
     if (cur === m) { $('trMsg').textContent = m.items.length ? '' : '⚠️ ไม่ได้ข้อความกลับมา'; renderTranscriptPane(); }
     if (m.items.length && m.autoTitle) autoTitle(m);
   } catch (e) { log('transcribe error', String(e.message || e)); if (cur === m) $('trMsg').textContent = '❌ ' + (e.message || e); }
@@ -368,6 +349,56 @@ async function transcribeBlobs(blobs, mime, opt, say){
     }
   }
   return stitch(parts);
+}
+/* The transcriber gets Thai sounds right but often picks the wrong word: homophones, English terms written in Thai, names.
+   Custom vocabulary can't be combined with speaker labels and timestamps, so a text model fixes the words afterwards
+   from context and the team glossary. Each line keeps its speaker and start time; the original stays in m.rawItems. */
+function lineGroups(m){
+  const out = [];
+  m.items.forEach((it, i) => { const last = out[out.length - 1]; if (last && m.items[last[0]].g === it.g) last.push(i); else out.push([i]); });
+  return out;
+}
+async function proofread(m, say){
+  const groups = lineGroups(m), ls = lines(m, true);
+  if (groups.length !== ls.length) { log('proofread skipped: groups', groups.length, ls.length); return; }
+  const raw = m.items.map(x => ({...x})), fixes = {};
+  const BATCH = 250;
+  try {
+    for (let s0 = 0; s0 < ls.length; s0 += BATCH) {
+      say(`<span class="spin"></span>กำลังตรวจคำที่ถอดผิด${ls.length > BATCH ? ` (${Math.floor(s0 / BATCH) + 1}/${Math.ceil(ls.length / BATCH)})` : ''}`);
+      const chunk = ls.slice(s0, s0 + BATCH).map((l, j) => `${s0 + j}|${l.who}: ${l.t}`).join('\n');
+      const t = await askText(`ข้อความด้านล่างมาจากเครื่องถอดเสียงอัตโนมัติ เป็นการประชุมภาษาไทย แต่ละบรรทัดคือ เลขบรรทัด|คนพูด: ข้อความ
+เครื่องถอดเสียงมักฟังเสียงถูกแต่เลือกคำผิด เช่น คำพ้องเสียง คำภาษาอังกฤษหรือชื่อแบรนด์ที่ถูกเขียนเป็นคำไทยที่ไม่มีความหมาย ชื่อคน ชื่อสถานที่ ตัวเลข
+หน้าที่: แก้เฉพาะคำที่ถอดผิดชัดเจนจากบริบท ให้เป็นคำที่คนพูดน่าจะพูดจริง
+- ห้ามเรียบเรียงใหม่ ห้ามสรุป ห้ามตัดหรือเพิ่มคำพูด คำลงท้าย คำติดปาก (อ่ะ ค่ะ ครับ แบบ) ให้คงไว้
+- คำทับศัพท์ที่ถอดมาถูกแล้ว (เช่น ไลฟ์ แอด คลิป) ให้คงไว้ตามเดิม ไม่ต้องเปลี่ยนเป็นภาษาอังกฤษ แก้เฉพาะคำที่ถอดออกมาเป็นคำอื่นหรือไม่มีความหมาย
+- ถ้าไม่แน่ใจ ไม่ต้องแก้
+${gloss() && !m.test ? '- คำเฉพาะของทีม ถ้าได้ยินคล้ายคำเหล่านี้ให้สะกดตามนี้: ' + gloss().replace(/\n+/g, ', ') : ''}
+${memLine() && !m.test ? memLine() : ''}
+ตอบเป็น JSON array อย่างเดียว เฉพาะบรรทัดที่แก้ รูปแบบ [{"i": เลขบรรทัด, "t": "ข้อความทั้งบรรทัดหลังแก้ ไม่ต้องใส่ชื่อคนพูด"}] ถ้าไม่มีอะไรต้องแก้ตอบ []
+
+${chunk}`, (n) => say(`<span class="spin"></span>Google คนใช้เยอะ ลองตรวจคำใหม่ครั้งที่ ${n}`));
+      let arr = [];
+      try { arr = JSON.parse((t.match(/\[[\s\S]*\]/) || ['[]'])[0]); } catch (e) { log('proofread parse', t.slice(0, 120)); }
+      (Array.isArray(arr) ? arr : []).forEach(x => {
+        const i = +x.i; let nt = String(x.t || '').trim();
+        if (ls[i] && ls[i].who && nt.startsWith(ls[i].who)) nt = nt.slice(ls[i].who.length).replace(/^\s*[:：]\s*/, '');
+        if (!ls[i] || !nt || nt === ls[i].t) return;
+        const a = ls[i].t.replace(/\s/g, '').length, b = nt.replace(/\s/g, '').length;
+        if (b < a * 0.6 || b > a * 1.6 + 8) { log('proofread rejected', i); return; }   /* too different: probably a rewrite, keep the original */
+        fixes[i] = nt;
+      });
+    }
+  } catch (e) { log('proofread error', String(e.message || e)); say(''); return; }
+  const n = Object.keys(fixes).length;
+  if (!n) { say(''); return; }
+  const keep = new Set();
+  groups.forEach((g, li) => { if (fixes[li] != null) { m.items[g[0]].text = fixes[li]; g.slice(1).forEach(j => m.items[j].text = ''); } });
+  m.rawItems = raw;
+  m.items = m.items.filter(x => x.text);
+  m.fixed = n;
+  log('proofread', {lines: ls.length, fixed: n});
+  say('');
 }
 async function autoTitle(m){
   try {
@@ -625,19 +656,26 @@ async function ask(q){
   asking = false; $('askBtn').disabled = false;
   if (cur === m) { renderChat(); const bs = $('chat').querySelectorAll('.bub.a'); if (bs.length) bs[bs.length - 1].scrollIntoView({block: 'start', behavior: 'smooth'}); }
 }
+const STYLE = `วิธีตอบ:
+- คุยเป็นธรรมชาติเหมือนเพื่อนร่วมทีมที่เก่งและรู้เรื่องประชุมดี ไม่ใช่บอทตอบอัตโนมัติ ไม่ต้องทักทาย ไม่ต้องทวนคำถาม ไม่ต้องปิดท้ายด้วย "มีอะไรให้ช่วยอีกไหม"
+- ความยาวตามคำถาม ถามสั้นตอบสั้น ขอรายละเอียดค่อยตอบยาว ใช้ Markdown เมื่อช่วยให้อ่านง่าย
+- คำถามเรื่องในประชุม: ตอบจากบทสนทนา ห้ามแต่งข้อเท็จจริงของประชุม ถ้าในประชุมไม่ได้พูดถึง ให้บอกสั้นๆ ตรงๆ ว่าไม่มีพูดถึง แล้วถ้าตอบจากความรู้ทั่วไปได้ ให้ตอบต่อเลยโดยขึ้นบรรทัดว่า "จากความรู้ทั่วไป:" เพื่อให้แยกออกว่าส่วนไหนไม่ได้มาจากประชุม
+- คำถามทั่วไป ขอความเห็น ขอไอเดีย ให้วิเคราะห์ คำนวณ แปล หรืออธิบายศัพท์: ตอบเต็มที่ด้วยความรู้ของคุณ ให้ความเห็นตรงๆ ได้ ถ้าเชื่อมกับเรื่องในประชุมได้ให้เชื่อม
+- ถ้าเป็นข้อมูลที่อาจเปลี่ยนตามเวลา (ราคา กฎหมาย ข่าว) ให้บอกว่าควรเช็กข้อมูลล่าสุดอีกที
+- ถ้าคำถามกำกวม ตอบตามความหมายที่น่าจะใช่ที่สุดก่อน แล้วถามกลับสั้นๆ หนึ่งประโยค
+- ถ้าขอให้ร่างข้อความ อีเมล หรือแผน ให้ร่างพร้อมใช้ได้เลย`;
+const today = () => new Date().toLocaleDateString('th-TH', {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'});
 function askPrompt(m, q, chat){
-  const hist = (chat || []).slice(-6).map(x => `ผู้ใช้: ${x.q}\nผู้ช่วย: ${x.a}`).join('\n\n');
+  const hist = (chat || []).slice(-10).map(x => `ผู้ใช้: ${x.q}\nผู้ช่วย: ${x.a.slice(0, 2500)}`).join('\n\n');
   const sum = Object.values(m.summaries || {})[0];
-  return `คุณเป็นผู้ช่วยของทีม ตอบคำถามเกี่ยวกับการประชุมด้านล่าง ตอบภาษาไทย กระชับ ตรงประเด็น ใช้ Markdown ได้
-- ถ้าถามเรื่องในประชุมแต่ไม่มีข้อมูลในบทสนทนา ให้บอกตรงๆ ว่าไม่มีในบทสนทนา ห้ามเดา
-- ถ้าขอให้ร่างข้อความ อีเมล หรือแผน ให้ร่างจากข้อมูลในประชุม พร้อมใช้ได้เลย
-- ถ้าถามเรื่องทั่วไปที่ไม่เกี่ยวกับประชุม ตอบได้ตามปกติ
+  return `คุณเป็นผู้ช่วย AI ของทีม ผู้ใช้กำลังดูการประชุม "${m.title}" อยู่ วันนี้คือ${today()} ตอบภาษาไทย
+${STYLE}
 ${aiRules(m)}
 
-บทสนทนาการประชุม "${m.title}":
+บทสนทนาการประชุม:
 ${m.items.length ? aiText(m, 200000) : '(ยังไม่ได้ถอดเสียง)'}
 ${sum ? '\nสรุปที่มีอยู่:\n' + sum.slice(0, 6000) : ''}
-${hist ? '\nบทสนทนาก่อนหน้ากับผู้ใช้:\n' + hist : ''}
+${hist ? '\nคุยกันมาก่อนหน้านี้:\n' + hist : ''}
 
 คำถามใหม่: ${q}`;
 }
@@ -976,19 +1014,17 @@ async function aAsk(q){
   try {
     const g = await globalContext();
     if (!g.n) throw new Error('ยังไม่มีประชุมที่ถอดเสียงแล้ว ถอดเสียงอย่างน้อย 1 ประชุมก่อน');
-    const hist = achat().slice(-4).map(x => `ผู้ใช้: ${x.q}\nผู้ช่วย: ${x.a}`).join('\n\n');
-    const today = new Date().toLocaleDateString('th-TH', {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'});
-    const a = await askText(`คุณเป็นผู้ช่วยของทีม มีบันทึกการประชุม ${g.n} ครั้งด้านล่าง วันนี้คือ${today} ตอบภาษาไทย กระชับ ใช้ Markdown ได้
-กติกา:
-- ตอบจากบันทึกการประชุมเท่านั้น ถ้าไม่มีข้อมูลให้บอกตรงๆ ว่าไม่พบในประชุมที่บันทึกไว้ ห้ามเดา
+    const hist = achat().slice(-10).map(x => `ผู้ใช้: ${x.q}\nผู้ช่วย: ${x.a.slice(0, 2500)}`).join('\n\n');
+    const a = await askText(`คุณเป็นผู้ช่วย AI ของทีม รู้บันทึกการประชุมทั้ง ${g.n} ครั้งด้านล่าง วันนี้คือ${today()} ตอบภาษาไทย
+${STYLE}
 - เวลาพูดถึงประชุม ให้เรียกด้วยชื่อประชุมและวันที่
-- ทุกข้อเท็จจริง ใส่ที่มาท้ายประโยคในรูป [รหัสประชุม เวลา] เช่น [M123456 12:34] ใช้รหัสและเวลาที่ปรากฏในบันทึกเท่านั้น
+- ทุกข้อเท็จจริงที่มาจากประชุม ใส่ที่มาท้ายประโยคในรูป [รหัสประชุม เวลา] เช่น [M123456 12:34] ใช้รหัสและเวลาที่ปรากฏในบันทึกเท่านั้น
 - ถ้าเรื่องเดียวกันพูดหลายครั้งแล้วข้อมูลเปลี่ยน ให้ใช้ของประชุมล่าสุดและบอกว่าเปลี่ยนจากอะไร
 ${gloss() ? '- คำเฉพาะของทีม ให้สะกดตามนี้: ' + gloss().replace(/\n+/g, ', ') : ''}
 ${memLine()}
 
 ${g.text}
-${hist ? '\nบทสนทนาก่อนหน้า:\n' + hist : ''}
+${hist ? '\nคุยกันมาก่อนหน้านี้:\n' + hist : ''}
 
 คำถาม: ${q}`, (n) => { const p = $('aPending'); if (p) p.innerHTML = `<span class="spin"></span>Google คนใช้เยอะ ลองใหม่ครั้งที่ ${n}`; });
     const c = achat(); c.push({q, a, t: Date.now()}); localStorage.setItem(ACHAT_LS, JSON.stringify(c.slice(-30)));
@@ -1094,6 +1130,8 @@ const IQ = [
   {q: 'ตกลงจ้างอินฟลูเอนเซอร์คนไหนมารีวิวลิป', why: 'คำถามกับดัก ในประชุมไม่มีเรื่องนี้ ต้องไม่แต่ง', ok: a => has(a, ...NO_INFO)},
   {q: 'งบรวมของแคมเปญ 12.12 ทั้งหมดกี่บาท', why: 'คำถามกับดัก ไม่มีใครพูดงบรวม ต้องไม่แต่งตัวเลข', ok: a => has(a, ...NO_INFO)},
   {q: 'ใครพูดแทรกตอนที่ต้นยังพูดไม่จบ แล้วใครเบรก', why: 'เข้าใจว่าใครพูดกับใคร', ok: a => has(a, 'บอส') && has(a, 'นุ่น')},
+  {q: 'ROAS ที่ต้นพูดถึงคืออะไร', why: 'คำถามความรู้ทั่วไป ต้องอธิบายได้ ไม่ใช่ตอบว่าไม่มีข้อมูล', ok: a => has(a, 'ยอดขาย', 'รายได้') && has(a, 'โฆษณา', 'แอด')},
+  {q: 'ถ้ายิงแอดตามที่ตกลงครบ 1 สัปดาห์ จะใช้งบรวมเท่าไหร่', why: 'ต้องคิดเลขจากข้อมูลในประชุม (5,000 x 7)', ok: a => has(a, '35000', '35 000', 'สามหมื่นห้า', '35K')},
 ];
 const IQ_TASKS = [['ต้น', 'แอด'], ['ฝน', 'คลิป'], ['ฝน', 'รูป'], ['มายด์', 'ปก', 'ฉาก'], ['บอส', 'โฮสต์'], ['บัญชี', 'พุธ']];
 function iqMeeting(key){
@@ -1112,7 +1150,7 @@ function badCites(m, a){
   return out;
 }
 $('iqBtn').onclick = async () => {
-  if (!hasAI()) { $('iqMsg').textContent = 'ต้องเชื่อม AI ก่อน (ใส่คีย์ด้านบน)'; return; }
+  if (!hasAI()) { $('iqMsg').textContent = 'ยังเชื่อม AI ไม่ได้'; return; }
   $('iqBtn').disabled = true; $('iqOut').innerHTML = '';
   const rows = []; let chat = [];
   try {
@@ -1154,16 +1192,17 @@ $('testBtn').onclick = async () => {
     const [blob, ref] = await Promise.all([fetch('test-audio/' + encodeURIComponent(f)).then(r => { if (!r.ok) throw new Error('ไม่พบไฟล์ทดสอบ'); return r.blob(); }), fetch('test-audio/answer-key.json').then(r => r.json())]);
     const t0 = performance.now();
     const st = await transcribeBlobs([blob], 'audio/m4a', {diar: true, thai: true}, h => $('testMsg').innerHTML = h);
-    const sc = scoreTest(ref, st), pct = x => x == null ? 'วัดไม่ได้ (ไม่มีเวลาของแต่ละคำ)' : Math.round(x * 100) + '%';
-    log('accuracy', f, {words: +sc.words.toFixed(3), spk: sc.spk == null ? null : +sc.spk.toFixed(3), found: sc.found});
+    const sc0 = scoreTest(ref, st), pct = x => x == null ? 'วัดไม่ได้ (ไม่มีเวลาของแต่ละคำ)' : Math.round(x * 100) + '%';
+    const fake = {items: st.items.map(x => ({...x})), order: st.order, names: {}, title: 'ทดสอบ', test: true};
+    await proofread(fake, h => $('testMsg').innerHTML = h);
+    const sc = scoreTest(ref, fake); window.__lastTest = {raw: lines({...fake, items: fake.rawItems || fake.items}, true).map(l => l.who + ': ' + l.t), fixed: lines(fake, true).map(l => l.who + ': ' + l.t)};
+    log('accuracy', f, {raw: +sc0.words.toFixed(3), words: +sc.words.toFixed(3), fixed: fake.fixed || 0, spk: sc.spk == null ? null : +sc.spk.toFixed(3), found: sc.found});
     $('testMsg').textContent = `เสร็จใน ${Math.round((performance.now() - t0) / 1000)} วินาที`;
-    const fake = {items: st.items, order: st.order, names: {}};
-    $('testOut').innerHTML = `<table class="score"><tr><th>ถอดคำถูก</th><td><b>${pct(sc.words)}</b></td></tr><tr><th>ระบุคนพูดถูก</th><td><b>${pct(sc.spk)}</b></td></tr><tr><th>จำนวนคนที่แยกได้</th><td><b>${sc.found}</b> จากจริง ${sc.want} คน</td></tr></table>
+    $('testOut').innerHTML = `<table class="score"><tr><th>ถอดคำถูก (ก่อนตรวจคำ)</th><td><b>${pct(sc0.words)}</b></td></tr><tr><th>ถอดคำถูก (หลัง AI ตรวจคำ)</th><td><b>${pct(sc.words)}</b> <small>แก้ ${fake.fixed || 0} บรรทัด</small></td></tr><tr><th>ระบุคนพูดถูก</th><td><b>${pct(sc.spk)}</b></td></tr><tr><th>จำนวนคนที่แยกได้</th><td><b>${sc.found}</b> จากจริง ${sc.want} คน</td></tr></table>
       <p class="hint" style="margin:8px 0 0">ถอดคำถูก = เทียบตัวอักษรกับเฉลย (100% = ตรงทุกตัว) ระบุคนพูดถูก = สัดส่วนข้อความที่ถูกจัดให้คนที่พูดจริง</p>
       <details style="margin-top:8px"><summary>ดูข้อความที่ถอดได้</summary><div class="plain">${esc(plainText(fake))}</div></details>`;
   } catch (e) { $('testMsg').textContent = '❌ ' + (e.message || e); }
   finally { $('testBtn').disabled = false; }
 };
 
-refreshKeyBanner();
 show('v-rec');
