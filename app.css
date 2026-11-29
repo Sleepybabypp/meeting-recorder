@@ -85,9 +85,9 @@ body[data-view="v-rec"] .tabs{background:#1A201E}
 .dot.live{background:var(--rec);box-shadow:0 0 0 4px rgba(255,82,71,.25);animation:bl 1s infinite}
 @keyframes bl{50%{opacity:.35}}
 .recwrap{position:relative;width:240px;height:240px;display:grid;place-items:center;margin:22px 0 4px}
-.recwrap::before,.recwrap::after{content:"";position:absolute;border-radius:50%;inset:34px;border:1px solid rgba(255,82,71,.3);opacity:0}
+.recwrap::before,.recwrap::after{content:"";position:absolute;border-radius:50%;inset:34px;border:1px solid rgba(255,82,71,.3);opacity:0;pointer-events:none}
 .recwrap::after{inset:52px}
-.recbtn{position:relative;width:112px;height:112px;border-radius:50%;padding:0;display:grid;place-items:center;background:#1A201E;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);transition:transform 160ms var(--ease-out),background-color 240ms ease,box-shadow 240ms ease}
+.recbtn{position:relative;z-index:1;width:112px;height:112px;border-radius:50%;padding:0;display:grid;place-items:center;background:#1A201E;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);transition:transform 160ms var(--ease-out),background-color 240ms ease,box-shadow 240ms ease}
 .recbtn i{display:block;width:46px;height:46px;border-radius:50%;background:var(--rec);transition:border-radius 240ms var(--ease-out),width 240ms var(--ease-out),height 240ms var(--ease-out),background-color 240ms ease}
 .recbtn:active{transform:scale(.96)}
 .recbtn.on{background:var(--rec);box-shadow:0 10px 44px rgba(255,82,71,.5)}
