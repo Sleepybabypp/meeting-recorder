@@ -321,7 +321,7 @@ async function transcribe(){
     Object.assign(m, {items: st.items, order: st.order, names: {}});
     delete m.tasks; m.trans = {}; delete m.rawItems;
     await saveMeeting(m);
-    if (m.items.length) { await proofread(m, h => { if (cur === m) $('trMsg').innerHTML = h; }); await saveMeeting(m); }
+    if (m.items.length) { await proofread(m, h => { if (cur === m) $('trMsg').innerHTML = h; }, m.audio, m.mime); await saveMeeting(m); }
     if (cur === m) { $('trMsg').textContent = m.items.length ? '' : '⚠️ ไม่ได้ข้อความกลับมา'; renderTranscriptPane(); }
     if (m.items.length && m.autoTitle) autoTitle(m);
   } catch (e) { log('transcribe error', String(e.message || e)); if (cur === m) $('trMsg').textContent = '❌ ' + (e.message || e); }
@@ -351,36 +351,53 @@ async function transcribeBlobs(blobs, mime, opt, say){
   return stitch(parts);
 }
 /* The transcriber gets Thai sounds right but often picks the wrong word: homophones, English terms written in Thai, names.
-   Custom vocabulary can't be combined with speaker labels and timestamps, so a text model fixes the words afterwards
-   from context and the team glossary. Each line keeps its speaker and start time; the original stays in m.rawItems. */
+   Custom vocabulary can't be combined with speaker labels and timestamps, so a second model listens to the same audio
+   and fixes the words, using context and the team glossary. The user only ever sees the fixed text.
+   Each line keeps its speaker and start time; the original stays in m.rawItems. */
 function lineGroups(m){
   const out = [];
   m.items.forEach((it, i) => { const last = out[out.length - 1]; if (last && m.items[last[0]].g === it.g) last.push(i); else out.push([i]); });
   return out;
 }
-async function proofread(m, say){
+async function proofread(m, say, blobs = [], mime = ''){
   const groups = lineGroups(m), ls = lines(m, true);
   if (groups.length !== ls.length) { log('proofread skipped: groups', groups.length, ls.length); return; }
   const raw = m.items.map(x => ({...x})), fixes = {};
-  const BATCH = 250;
+  const BATCH = 250, jobs = [];
+  /* one job per audio segment (and per 250 lines), so the model hears exactly the part it is checking */
+  const byK = {}; ls.forEach((l, i) => (byK[l.k || 0] = byK[l.k || 0] || []).push(i));
+  Object.keys(byK).sort((x, y) => x - y).forEach(k => { const ids = byK[k]; for (let j = 0; j < ids.length; j += BATCH) jobs.push({k: +k, ids: ids.slice(j, j + BATCH)}); });
+  let audioOk = true;
   try {
-    for (let s0 = 0; s0 < ls.length; s0 += BATCH) {
-      say(`<span class="spin"></span>กำลังตรวจคำที่ถอดผิด${ls.length > BATCH ? ` (${Math.floor(s0 / BATCH) + 1}/${Math.ceil(ls.length / BATCH)})` : ''}`);
-      const chunk = ls.slice(s0, s0 + BATCH).map((l, j) => `${s0 + j}|${l.who}: ${l.t}`).join('\n');
-      const t = await askText(`ข้อความด้านล่างมาจากเครื่องถอดเสียงอัตโนมัติ เป็นการประชุมภาษาไทย แต่ละบรรทัดคือ เลขบรรทัด|คนพูด: ข้อความ
+    for (let n = 0; n < jobs.length; n++) {
+      const job = jobs[n], blob = blobs[job.k];
+      say(`<span class="spin"></span>กำลังฟังซ้ำเพื่อแก้คำที่ถอดผิด${jobs.length > 1 ? ` (${n + 1}/${jobs.length})` : ''}`);
+      const chunk = job.ids.map(i => `${i}|${ls[i].who}: ${ls[i].t}`).join('\n');
+      const withAudio = audioOk && blob;
+      const prompt = `ข้อความด้านล่างมาจากเครื่องถอดเสียงอัตโนมัติ เป็นการประชุมภาษาไทย แต่ละบรรทัดคือ เลขบรรทัด|คนพูด: ข้อความ
+${withAudio ? 'มีไฟล์เสียงต้นฉบับของช่วงนี้แนบมา ให้ฟังเสียงเทียบกับข้อความทีละบรรทัด' : ''}
 เครื่องถอดเสียงมักฟังเสียงถูกแต่เลือกคำผิด เช่น คำพ้องเสียง คำภาษาอังกฤษหรือชื่อแบรนด์ที่ถูกเขียนเป็นคำไทยที่ไม่มีความหมาย ชื่อคน ชื่อสถานที่ ตัวเลข
-หน้าที่: แก้เฉพาะคำที่ถอดผิดชัดเจนจากบริบท ให้เป็นคำที่คนพูดน่าจะพูดจริง
+หน้าที่: แก้เฉพาะคำที่ถอดผิด${withAudio ? ' ให้ตรงกับเสียงที่พูดจริง' : 'ชัดเจนจากบริบท ให้เป็นคำที่คนพูดน่าจะพูดจริง'}
 - ห้ามเรียบเรียงใหม่ ห้ามสรุป ห้ามตัดหรือเพิ่มคำพูด คำลงท้าย คำติดปาก (อ่ะ ค่ะ ครับ แบบ) ให้คงไว้
+- ห้ามย้ายข้อความข้ามบรรทัด และห้ามเปลี่ยนคนพูด
+- ชื่อคนในประโยค ให้แก้เฉพาะเมื่อได้ยินชัดว่าเป็นชื่ออื่น ห้ามเดาชื่อจากบริบท
 - คำทับศัพท์ที่ถอดมาถูกแล้ว (เช่น ไลฟ์ แอด คลิป) ให้คงไว้ตามเดิม ไม่ต้องเปลี่ยนเป็นภาษาอังกฤษ แก้เฉพาะคำที่ถอดออกมาเป็นคำอื่นหรือไม่มีความหมาย
 - ถ้าไม่แน่ใจ ไม่ต้องแก้
 ${gloss() && !m.test ? '- คำเฉพาะของทีม ถ้าได้ยินคล้ายคำเหล่านี้ให้สะกดตามนี้: ' + gloss().replace(/\n+/g, ', ') : ''}
 ${memLine() && !m.test ? memLine() : ''}
 ตอบเป็น JSON array อย่างเดียว เฉพาะบรรทัดที่แก้ รูปแบบ [{"i": เลขบรรทัด, "t": "ข้อความทั้งบรรทัดหลังแก้ ไม่ต้องใส่ชื่อคนพูด"}] ถ้าไม่มีอะไรต้องแก้ตอบ []
 
-${chunk}`, (n) => say(`<span class="spin"></span>Google คนใช้เยอะ ลองตรวจคำใหม่ครั้งที่ ${n}`));
+${chunk}`;
+      const onWait = (c) => say(`<span class="spin"></span>Google คนใช้เยอะ ลองใหม่ครั้งที่ ${c}`);
+      let t;
+      if (withAudio) {
+        try { t = await askText(prompt, onWait, [{type: 'audio', data: await b64(blob), mime_type: mime || blob.type || 'audio/mp4'}]); }
+        catch (e) { if (e.status !== 400) throw e; log('proofread: audio rejected, text only', String(e.message).slice(0, 100)); audioOk = false; }
+      }
+      if (t == null) t = await askText(prompt.replace(/^มีไฟล์เสียงต้นฉบับ.*$/m, ''), onWait);
       let arr = [];
       try { arr = JSON.parse((t.match(/\[[\s\S]*\]/) || ['[]'])[0]); } catch (e) { log('proofread parse', t.slice(0, 120)); }
-      (Array.isArray(arr) ? arr : []).forEach(x => {
+      (Array.isArray(arr) ? arr : []).filter(x => job.ids.includes(+x.i)).forEach(x => {
         const i = +x.i; let nt = String(x.t || '').trim();
         if (ls[i] && ls[i].who && nt.startsWith(ls[i].who)) nt = nt.slice(ls[i].who.length).replace(/^\s*[:：]\s*/, '');
         if (!ls[i] || !nt || nt === ls[i].t) return;
@@ -1194,7 +1211,7 @@ $('testBtn').onclick = async () => {
     const st = await transcribeBlobs([blob], 'audio/m4a', {diar: true, thai: true}, h => $('testMsg').innerHTML = h);
     const sc0 = scoreTest(ref, st), pct = x => x == null ? 'วัดไม่ได้ (ไม่มีเวลาของแต่ละคำ)' : Math.round(x * 100) + '%';
     const fake = {items: st.items.map(x => ({...x})), order: st.order, names: {}, title: 'ทดสอบ', test: true};
-    await proofread(fake, h => $('testMsg').innerHTML = h);
+    await proofread(fake, h => $('testMsg').innerHTML = h, [blob], 'audio/m4a');
     const sc = scoreTest(ref, fake); window.__lastTest = {raw: lines({...fake, items: fake.rawItems || fake.items}, true).map(l => l.who + ': ' + l.t), fixed: lines(fake, true).map(l => l.who + ': ' + l.t)};
     log('accuracy', f, {raw: +sc0.words.toFixed(3), words: +sc.words.toFixed(3), fixed: fake.fixed || 0, spk: sc.spk == null ? null : +sc.spk.toFixed(3), found: sc.found});
     $('testMsg').textContent = `เสร็จใน ${Math.round((performance.now() - t0) / 1000)} วินาที`;
