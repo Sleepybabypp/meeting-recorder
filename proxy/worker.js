@@ -11,6 +11,7 @@
 const ALLOWED_ORIGINS = [
   'https://sleepybabypp.github.io',
   'http://localhost:8770',
+  'https://chy-meeting.pages.dev',
 ];
 const GOOGLE = 'https://generativelanguage.googleapis.com';
 const MAX_BYTES = 20 * 1024 * 1024;      // ไฟล์เสียงหนึ่งช่วงไม่เกิน ~14 MB (base64 แล้วราว 19 MB)
