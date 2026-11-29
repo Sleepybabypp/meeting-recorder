@@ -416,12 +416,15 @@ function stitch(parts){
 }
 
 const label = (m, g) => ((m.names || {})[g] || '').trim() || 'คนที่ ' + (m.order.indexOf(g) + 1);
-function lines(m){
+/* the transcriber returns Thai cut into words with a space between each; Thai is written without them */
+const thSp = s => String(s).replace(/([\u0E00-\u0E7F])\s+(?=[\u0E00-\u0E7F])/g, '$1');
+function lines(m, byNum){
   const out = [];
   m.items.forEach(it => {
-    const who = m.order.length ? label(m, it.g) : '', last = out[out.length - 1];
+    const who = m.order.length ? (byNum ? 'คนที่ ' + (m.order.indexOf(it.g) + 1) : label(m, it.g)) : '', last = out[out.length - 1];
     if (last && last.who === who) last.t += ' ' + it.text; else out.push({who, t: it.text, c: Math.min(m.order.indexOf(it.g) + 1, 6) % 6, k: it.k || 0, at: it.t});
   });
+  out.forEach(l => l.t = thSp(l.t));
   return out;
 }
 const plainText = m => lines(m).map(l => (l.who ? l.who + ': ' : '') + l.t).join('\n');
@@ -510,7 +513,7 @@ function playAt(k, t, btn, pre = 0.5){
 $('copyTr').onclick = () => copy(transcript, $('copyTr'), 'คัดลอกบทสนทนา');
 $('guessBtn').onclick = async () => {
   const m = cur; $('guessBtn').disabled = true; $('guessMsg').innerHTML = '<span class="spin"></span>กำลังเดา';
-  const plain = m.items.map(it => `คนที่ ${m.order.indexOf(it.g) + 1}: ${it.text}`).join('\n').slice(0, 30000);
+  const plain = lines(m, true).map(l => `${l.who}: ${l.t}`).join('\n').slice(0, 30000);
   try {
     const t = await askText(`จากบทสนทนาด้านล่าง เดาชื่อหรือชื่อเล่นของแต่ละคน ดูจากที่คนอื่นเรียกหรือที่แนะนำตัว\nตอบเป็น JSON อย่างเดียว เช่น {"คนที่ 1": "ชื่อ", "คนที่ 2": ""} ถ้าเดาไม่ได้ใส่ "" ห้ามเดามั่ว${people().length ? '\nชื่อที่ทีมนี้เคยใช้ (ถ้าตรงให้สะกดตามนี้): ' + people().join(', ') : ''}\n\n${plain}`);
     const g = JSON.parse((t.match(/\{[\s\S]*\}/) || ['{}'])[0]); let filled = 0;
